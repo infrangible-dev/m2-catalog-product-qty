@@ -2,38 +2,70 @@
 
 declare(strict_types=1);
 
+/**
+ * @author      Andreas Knollmann
+ * @copyright   Copyright (c) 2014-2026 Softwareentwicklung Andreas Knollmann
+ * @license     http://www.opensource.org/licenses/mit-license.php MIT
+ */
+
 namespace Infrangible\CatalogProductQty\Plugin\Framework\Pricing\Render;
 
 use FeWeDev\Base\Variables;
+use Magento\Framework\Escaper;
+use Magento\Framework\Pricing\Render\Amount as Subject;
 
 /**
- * @author      Andreas Knollmann
- * @copyright   2014-2025 Softwareentwicklung Andreas Knollmann
- * @license     http://www.opensource.org/licenses/mit-license.php MIT
+ * Shows a caption behind a price, for example "per item".
  */
 class Amount
 {
-    /** @var Variables */
-    protected $variables;
-
-    public function __construct(Variables $variables)
+    /**
+     * @param Variables $variables
+     * @param Escaper $escaper
+     */
+    public function __construct(protected Variables $variables, protected Escaper $escaper)
     {
-        $this->variables = $variables;
     }
 
-    public function afterHasAdjustmentsHtml(\Magento\Framework\Pricing\Render\Amount $subject, bool $result): bool
+    /**
+     * Prices with a caption have a content behind the price.
+     *
+     * @param Subject $subject
+     * @param bool $result
+     *
+     * @return bool
+     */
+    public function afterHasAdjustmentsHtml(Subject $subject, bool $result): bool
     {
-        return $result || ! $this->variables->isEmpty($subject->getData('display_caption'));
+        return $result || $this->getCaption($subject) !== '';
     }
 
-    public function afterGetAdjustmentsHtml(\Magento\Framework\Pricing\Render\Amount $subject, string $result): string
+    /**
+     * Adds the caption behind the price.
+     *
+     * @param Subject $subject
+     * @param string $result
+     *
+     * @return string
+     */
+    public function afterGetAdjustmentsHtml(Subject $subject, string $result): string
     {
-        $displayCaption = $subject->getData('display_caption');
+        $caption = $this->getCaption($subject);
 
-        if (! $this->variables->isEmpty($displayCaption)) {
-            $result .= sprintf('<span class="price-caption">%s</span>', $displayCaption);
-        }
+        return $caption === '' ? $result : sprintf('%s<span class="price-caption">%s</span>', $result, $caption);
+    }
 
-        return $result;
+    /**
+     * Returns the escaped caption, which is empty for all other prices.
+     *
+     * @param Subject $subject
+     *
+     * @return string
+     */
+    private function getCaption(Subject $subject): string
+    {
+        return $this->escaper->escapeHtml(
+            $this->variables->stringValueOrDefault($subject->getData('display_caption'))
+        );
     }
 }

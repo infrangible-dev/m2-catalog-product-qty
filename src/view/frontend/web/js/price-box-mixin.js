@@ -1,170 +1,188 @@
 /**
  * @author      Andreas Knollmann
- * @copyright   2014-2025 Softwareentwicklung Andreas Knollmann
+ * @copyright   Copyright (c) 2014-2026 Softwareentwicklung Andreas Knollmann
  * @license     http://www.opensource.org/licenses/mit-license.php MIT
  */
 
 define([
     'jquery',
-    'domReady',
-    'Infrangible_Select2/js/select2'
-], function ($, domReady) {
+    'underscore',
+    'Magento_Catalog/js/price-utils',
+    'mage/template',
+    'mage/translate',
+    'Infrangible_CatalogProductQty/js/qty'
+], function ($, _, priceUtils, mageTemplate, $t, qtyHelper) {
     'use strict';
+
+    /**
+     * The configuration of the price box.
+     *
+     * @typedef {Object} PriceBoxConfig
+     * @property {Object} [priceFormat]
+     * @property {Boolean} [showUnitPriceHint] set by the module, only for the price of the product page
+     */
 
     return function (widget) {
         $.widget('mage.priceBox', widget, {
-            updatePrice: function updatePrice(newPrices) {
-                const self = this;
+            /**
+             * Shows the tier price of a preselected quantity.
+             *
+             * @private
+             */
+            _init: function () {
+                this._super();
 
-                if (newPrices) {
-                    const qtyInput = $(self.qtyInfo);
-
-                    const qtyValue = qtyInput.length > 0 ? qtyInput.val() : 1;
-
-                    $.each(newPrices, function(priceHash, prices) {
-                        if (priceHash !== 'prices') {
-                            $.each(prices, function(priceCode, priceData) {
-                                if (! priceData.orgAmount) {
-                                    if (priceData.unitAmount) {
-                                        priceData.amount = priceData.unitAmount * qtyValue;
-                                    } else if (priceData.amount) {
-                                        priceData.unitAmount = priceData.amount;
-                                        priceData.amount = priceData.unitAmount * qtyValue;
-                                    }
-                                }
-                            });
-                        }
-                    });
+                if (this._getProductQty() > 1) {
+                    this.updateProductTierPrice();
                 }
-
-                self._super(newPrices);
             },
 
-            updateProductTierPrice: function updateProductTierPrice() {
-                const self = this,
-                    prices = {'prices': {}};
+            /**
+             * The box of the unit price only contains the unit price, which is calculated like the final price.
+             *
+             * @private
+             */
+            _setDefaultsFromDataSet: function () {
+                const prices = this._super() || this.options.prices;
 
-                if (self.options.prices.finalPrice) {
-                    const originalPrice = self.options.prices.finalPrice.amount;
-                    prices.prices.unitPrice = {'amount': self.getPrice('unit') - originalPrice};
+                if (prices.unitPrice && !prices.finalPrice) {
+                    prices.finalPrice = { amount: prices.unitPrice.amount };
+                    prices.basePrice = { amount: (prices.baseUnitPrice || prices.unitPrice).amount };
                 }
-
-                self.updatePrice(prices);
-
-                self._super();
             },
 
-            getPrice: function(priceKey) {
-                const self = this;
+            /**
+             * Magento calculates and shows the prices of one piece, this shows the total of the quantity.
+             */
+            reloadPrice: function () {
+                const priceConfig = this._getPriceConfig(),
+                    prices = this.cache.displayPrices || {},
+                    qty = this._getProductQty();
 
-                let tierPrice = self._super(priceKey === 'unit' ? 'price' : priceKey);
+                this._super();
 
-                const finalPriceBox = $('[data-price-type="finalPrice"]', self.element);
+                _.each(['finalPrice', 'basePrice', 'oldPrice', 'baseOldPrice'], function (code) {
+                    if (prices[code] && prices[code].final !== undefined) {
+                        const fixed = this._getFixedAmount(code);
 
-                if (finalPriceBox.length === 0) {
-                    return tierPrice;
-                }
-
-                if (tierPrice === undefined) {
-                    tierPrice = priceKey === 'price' || priceKey === 'unit' ? self.options.prices.finalPrice.amount :
-                        (priceKey === 'basePrice' ? self.options.prices.basePrice.amount : 0);
-                }
-
-                if (priceKey === 'unit') {
-                    return tierPrice;
-                }
-
-                const qtyInput = $(self.qtyInfo);
-                const qtyValue = qtyInput.length > 0 ? qtyInput.val() : 1;
-
-                const totalPrice = tierPrice * qtyValue;
-
-                if (priceKey === 'price') {
-                    $.each(self.cache.additionalPriceObject, function(priceHash, prices) {
-                        if (priceHash !== 'prices') {
-                            $.each(prices, function(price, priceData) {
-                                if (! priceData.orgAmount) {
-                                    if (priceData.unitAmount) {
-                                        priceData.amount = priceData.unitAmount * qtyValue;
-                                    } else if (priceData.amount) {
-                                        priceData.unitAmount = priceData.amount;
-                                        priceData.amount = priceData.unitAmount * qtyValue;
-                                    }
-                                }
-                            });
-                        }
-                    });
-                }
-
-                return totalPrice;
-            },
-
-            reloadPrice: function reDrawPrices() {
-                const self = this;
-
-                self._super();
-
-                if (! self.options.priceConfig.unitPrice) {
-                    return;
-                }
-
-                const finalPriceBox = $('[data-price-type="finalPrice"]', self.element);
-
-                if (finalPriceBox.length === 0) {
-                    return;
-                }
-
-                _.each(self.cache.displayPrices, function (price, priceCode) {
-                    if (priceCode === 'unitPrice') {
-                        const priceValue = price.final;
-                        const formattedPrice = price.formatted;
-
-                        const qtyInput = $(self.qtyInfo);
-                        if (qtyInput.length > 0) {
-                            const qtyValue = qtyInput.length > 0 ? qtyInput.val() : 1;
-
-                            const qtyField = qtyInput.closest('.field.qty');
-                            if (qtyField.length > 0) {
-                                const qtySelect = qtyField.find('select');
-                                let unitPriceHint = qtyField.find('.unit-price-hint');
-
-                                if (qtyValue > 1) {
-                                    let addUnitPrice = true;
-
-                                    if (qtySelect.length > 0) {
-                                        qtySelect.attr('data-unit-price-value', priceValue);
-                                        qtySelect.attr('data-unit-price-formatted', formattedPrice);
-
-                                        const qtySelect2 = qtyField.find('.select2-container .selection .select2-selection .select2-selection__rendered');
-                                        if (qtySelect2.length > 0) {
-                                            if (unitPriceHint.length > 0) {
-                                                unitPriceHint.remove();
-                                            }
-
-                                            qtySelect2.text(qtySelect2.attr('title') +
-                                                ' (' + formattedPrice + ' / ' + $.mage.__('QtyItem') + ')');
-
-                                            addUnitPrice = false;
-                                        }
-                                    }
-
-                                    if (addUnitPrice) {
-                                        if (unitPriceHint.length === 0) {
-                                            unitPriceHint = $('<span>', {class: 'unit-price-hint'});
-                                            qtyField.append(unitPriceHint);
-                                        }
-
-                                        unitPriceHint.text(formattedPrice + ' / ' + $.mage.__('QtyItem'));
-                                    }
-                                } else {
-                                    if (unitPriceHint.length > 0) {
-                                        unitPriceHint.remove();
-                                    }
-                                }
-                            }
-                        }
+                        this._showPrice(code, (prices[code].final - fixed) * qty + fixed);
                     }
-                });
+                }, this);
+
+                _.each({ unitPrice: 'finalPrice', baseUnitPrice: 'basePrice' }, function (code, unitCode) {
+                    if (prices[code] && prices[code].final !== undefined) {
+                        this._showPrice(unitCode, prices[code].final - this._getFixedAmount(code));
+                    }
+                }, this);
+
+                if (priceConfig.showUnitPriceHint && prices.finalPrice &&
+                    $('[data-price-type="finalPrice"]', this.element).length > 0) {
+                    this._showUnitPriceHint(prices.finalPrice.final - this._getFixedAmount('finalPrice'), qty);
+                }
+            },
+
+            /**
+             * Returns the configuration of the price box, which is empty for prices of other products.
+             *
+             * @return {PriceBoxConfig}
+             * @private
+             */
+            _getPriceConfig: function () {
+                return this.options.priceConfig || {};
+            },
+
+            /**
+             * Returns the quantity of the product; other products of the page, for example related ones, have none.
+             *
+             * @return {Number}
+             * @private
+             */
+            _getProductQty: function () {
+                const field = $(this.qtyInfo),
+                    productId = field.closest('form').find('input[name="product"]').val();
+
+                return String(productId) === String(this.options.productId) ? qtyHelper.getQty(field) : 1;
+            },
+
+            /**
+             * Returns the sum of the options that do not depend on the quantity of the product. Options with a quantity
+             * of their own have the price of one piece in "orgAmount".
+             *
+             * @param {String} code
+             *
+             * @return {Number}
+             * @private
+             */
+            _getFixedAmount: function (code) {
+                return _.reduce(this.cache.additionalPriceObject || {}, function (sum, prices, key) {
+                    const price = prices && prices[code];
+
+                    return key !== 'prices' && price && price.orgAmount ? sum + price.amount : sum;
+                }, 0);
+            },
+
+            /**
+             * Formats a price.
+             *
+             * @param {Number} amount
+             *
+             * @return {String}
+             * @private
+             */
+            _formatPrice: function (amount) {
+                return priceUtils.formatPriceLocale(amount, this._getPriceConfig().priceFormat || {}, undefined);
+            },
+
+            /**
+             * Shows a price in the box.
+             *
+             * @param {String} code
+             * @param {Number} amount
+             * @private
+             */
+            _showPrice: function (code, amount) {
+                $('[data-price-type="' + code + '"]', this.element).html(
+                    mageTemplate(this.options.priceTemplate, {
+                        data: {
+                            amount: amount,
+                            final: amount,
+                            formatted: this._formatPrice(amount)
+                        }
+                    })
+                );
+            },
+
+            /**
+             * Shows the unit price next to the quantity field, if there is more than one piece.
+             *
+             * @param {Number} amount
+             * @param {Number} qty
+             * @private
+             */
+            _showUnitPriceHint: function (amount, qty) {
+                const field = $(this.qtyInfo).closest('.field.qty'),
+                    text = $t('%1 / item').replace('%1', this._formatPrice(amount)),
+                    // the selected quantity of a drop-down that uses Select2
+                    selected = field.find('.select2-selection__rendered');
+
+                field.find('.unit-price-hint').remove();
+
+                if (qty <= 1) {
+                    return;
+                }
+
+                field.find('select')
+                    .attr('data-unit-price-value', amount)
+                    .attr('data-unit-price-formatted', this._formatPrice(amount));
+
+                if (selected.length > 0) {
+                    selected.text(selected.attr('title') + ' (' + text + ')');
+                } else {
+                    field.append($('<span>', {
+                        class: 'unit-price-hint',
+                        text: text
+                    }));
+                }
             }
         });
 

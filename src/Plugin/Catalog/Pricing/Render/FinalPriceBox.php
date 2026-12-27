@@ -2,71 +2,65 @@
 
 declare(strict_types=1);
 
+/**
+ * @author      Andreas Knollmann
+ * @copyright   Copyright (c) 2014-2026 Softwareentwicklung Andreas Knollmann
+ * @license     http://www.opensource.org/licenses/mit-license.php MIT
+ */
+
 namespace Infrangible\CatalogProductQty\Plugin\Catalog\Pricing\Render;
 
 use Infrangible\CatalogProductQty\Block\Catalog\Pricing\Render\UnitPriceBox;
 use Infrangible\Core\Helper\Block;
 use Infrangible\Core\Helper\Stores;
-use Magento\Catalog\Pricing\Price\FinalPrice;
+use Magento\Catalog\Model\Product;
+use Magento\Catalog\Pricing\Render\FinalPriceBox as Subject;
 use Magento\Framework\Exception\LocalizedException;
 
 /**
- * @author      Andreas Knollmann
- * @copyright   2014-2025 Softwareentwicklung Andreas Knollmann
- * @license     http://www.opensource.org/licenses/mit-license.php MIT
+ * Shows the unit price next to the price on the product page.
  */
 class FinalPriceBox
 {
-    /** @var Stores */
-    protected $storeHelper;
-
-    /** @var Block */
-    protected $blockHelper;
-
-    public function __construct(Stores $storeHelper, Block $blockHelper)
+    /**
+     * @param Stores $storeHelper
+     * @param Block $blockHelper
+     */
+    public function __construct(protected Stores $storeHelper, protected Block $blockHelper)
     {
-        $this->storeHelper = $storeHelper;
-        $this->blockHelper = $blockHelper;
     }
 
     /**
+     * Adds the unit price behind the price.
+     *
+     * @param Subject $subject
+     * @param string $html
+     *
+     * @return string
      * @throws LocalizedException
      */
-    public function afterToHtml(\Magento\Catalog\Pricing\Render\FinalPriceBox $subject, string $html): string
+    public function afterToHtml(Subject $subject, string $html): string
     {
-        if ($html === '') {
+        $product = $subject->getSaleableItem();
+
+        // grouped products have a quantity for each of their products, bundles show the price range of one piece
+        if ($html === '' || $subject->getData('zone') !== 'item_view' ||
+            $subject->getData('price_type_code') !== 'final_price' ||
+            ($product instanceof Product && in_array($product->getTypeId(), ['bundle', 'grouped'], true)) ||
+            ! $this->storeHelper->getStoreConfigFlag('infrangible_catalogproductqty/product_view/show_unit_price')) {
             return $html;
         }
 
-        if ($subject->getData('zone') !== 'item_view') {
-            return $html;
-        }
-
-        if ($subject->getData('price_type_code') !== 'final_price') {
-            return $html;
-        }
-
-        if (! $this->storeHelper->getStoreConfigFlag('infrangible_catalogproductqty/product_view/show_unit_price')) {
-            return $html;
-        }
-
-        $saleableItem = $subject->getSaleableItem();
-
-        /** @var FinalPrice $price */
-        $price = $saleableItem->getPriceInfo()->getPrice('final_price');
-
-        $html .= $this->blockHelper->renderLayoutTemplateExtendedBlock(
+        return $html . $this->blockHelper->renderLayoutTemplateExtendedBlock(
             $subject->getLayout(),
             UnitPriceBox::class,
             'Infrangible_CatalogProductQty::product/price/unit_price.phtml',
             [],
             [
                 'rendererPool' => $subject->getRendererPool(),
-                'price'        => $price,
-                'saleableItem' => $subject->getSaleableItem()
+                'price'        => $product->getPriceInfo()->getPrice('final_price'),
+                'saleableItem' => $product
             ]
         );
-
-        return $html;
     }
 }
