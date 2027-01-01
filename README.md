@@ -22,7 +22,8 @@ and can be different for each website and store view:
 
 - The totals are only shown on the product page; the cart is calculated by Magento.
 - The price range of a bundle refers to one piece, the price of the selected products is the total.
-- The module is made for Luma and themes that are based on it.
+- The module is made for Luma and themes that are based on it. For the Hyvä theme:
+  [Infrangible Catalog Product Qty Hyvä](https://www.infrangible.dev/modules/catalog-product-qty-hyva).
 - For other modules: price changes of the price box that contain `orgAmount` do not depend on the quantity of the
   product and are added to the total once.
 
